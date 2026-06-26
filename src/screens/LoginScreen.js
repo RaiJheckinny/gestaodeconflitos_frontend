@@ -6,7 +6,6 @@ import {
   TextInput,
   TouchableOpacity,
   SafeAreaView,
-  Alert,
   ActivityIndicator,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -20,9 +19,18 @@ export default function LoginScreen({ onLoginSuccess }) {
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  // Estados para controlar os erros visuais de cada campo
+  const [emailError, setEmailError] = useState(false);
+  const [passwordError, setPasswordError] = useState(false);
+
   const handleLogin = async () => {
+    // Limpa os erros ao tentar submeter novamente
+    setEmailError(false);
+    setPasswordError(false);
+
     if (!email || !password) {
-      Alert.alert('Erro', 'Por favor, preencha todos os campos.');
+      if (!email) setEmailError(true);
+      if (!password) setPasswordError(true);
       return;
     }
 
@@ -40,11 +48,26 @@ export default function LoginScreen({ onLoginSuccess }) {
         await AsyncStorage.setItem('@PontoComum:email', email);
       }
 
-      // 🌟 CORRIGIDO: Agora passa o token E o email digitado para o App.js
-      onLoginSuccess(token, email); 
+      onLoginSuccess(token, email);
     } catch (error) {
       console.error(error);
-      Alert.alert('Falha na Autenticação', 'E-mail ou senha incorretos.');
+      
+      const status = error.response?.status;
+
+      // Tratamento baseado nas respostas do Java (401 = E-mail / 403 = Senha)
+      if (status === 401) {
+        // Cenário 1: E-mail inválido ou não cadastrado
+        setEmailError(true);
+        setPasswordError(false);
+      } else if (status === 403) {
+        // Cenário 2: O e-mail existe, mas a senha está incorreta
+        setEmailError(false);
+        setPasswordError(true);
+      } else {
+        // Fallback para outros erros (ex: 500 do servidor ou queda de conexão)
+        setEmailError(true);
+        setPasswordError(true);
+      }
     } finally {
       setLoading(false);
     }
@@ -57,19 +80,27 @@ export default function LoginScreen({ onLoginSuccess }) {
         <Text style={styles.subtitle}>Acesse seu painel para gerenciar registros de mediação.</Text>
 
         <Text style={styles.label}>Email Corporativo</Text>
-        <View style={styles.inputContainer}>
+        <View style={[styles.inputContainer, emailError && styles.inputErrorBorder]}>
           <Feather name="mail" size={20} color="#94a3b8" style={styles.inputIcon} />
           <TextInput
             style={styles.input}
             placeholder="nome@empresa.com.br"
             placeholderTextColor="#94a3b8"
             value={email}
-            onChangeText={setEmail}
+            onChangeText={(text) => {
+              setEmail(text);
+              if (emailError) setEmailError(false); // Limpa o erro enquanto o usuário digita
+            }}
             keyboardType="email-address"
             autoCapitalize="none"
           />
         </View>
-        <Text style={styles.hintText}>O link de verificação será enviado para este endereço.</Text>
+        
+        {emailError ? (
+          <Text style={styles.errorText}>E-mail inválido ou não cadastrado.</Text>
+        ) : (
+          <Text style={styles.hintText}>O link de verificação será enviado para este endereço.</Text>
+        )}
 
         <View style={styles.rowLabel}>
           <Text style={styles.label}>Senha</Text>
@@ -77,20 +108,28 @@ export default function LoginScreen({ onLoginSuccess }) {
             <Text style={styles.forgotPassword}>Esqueceu sua senha?</Text>
           </TouchableOpacity>
         </View>
-        <View style={styles.inputContainer}>
+        
+        <View style={[styles.inputContainer, passwordError && styles.inputErrorBorder]}>
           <Feather name="lock" size={20} color="#94a3b8" style={styles.inputIcon} />
           <TextInput
             style={styles.input}
             placeholder="••••••••"
             placeholderTextColor="#94a3b8"
             value={password}
-            onChangeText={setPassword}
+            onChangeText={(text) => {
+              setPassword(text);
+              if (passwordError) setPasswordError(false); // Limpa o erro enquanto o usuário digita
+            }}
             secureTextEntry={secureTextEntry}
           />
           <TouchableOpacity onPress={() => setSecureTextEntry(!secureTextEntry)}>
             <Feather name={secureTextEntry ? 'eye-off' : 'eye'} size={20} color="#94a3b8" />
           </TouchableOpacity>
         </View>
+
+        {passwordError && (
+          <Text style={styles.errorText}>Senha incorreta. Tente novamente.</Text>
+        )}
 
         <TouchableOpacity 
           style={styles.checkboxContainer} 
@@ -122,7 +161,6 @@ export default function LoginScreen({ onLoginSuccess }) {
   );
 }
 
-// ... Seus estilos permanecem os mesmos embaixo
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f8fafc', justifyContent: 'center', alignItems: 'center' },
   card: { width: '90%', backgroundColor: '#fff', borderRadius: 12, padding: 24, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 15, elevation: 2 },
@@ -131,7 +169,20 @@ const styles = StyleSheet.create({
   label: { fontSize: 14, fontWeight: '600', color: '#1e293b', marginBottom: 8 },
   rowLabel: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 16, marginBottom: 8 },
   forgotPassword: { fontSize: 13, color: '#2563eb', fontWeight: '500' },
-  inputContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f1f5f9', borderRadius: 8, paddingHorizontal: 12, height: 48 },
+  inputContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f1f5f9', borderRadius: 8, paddingHorizontal: 12, height: 48, borderWidth: 1, borderColor: 'transparent' },
+  
+  // Estilos de erro que dão o feedback visual ao usuário
+  inputErrorBorder: {
+    borderColor: '#ef4444', 
+    backgroundColor: '#f8fafc'
+  },
+  errorText: {
+    fontSize: 11,
+    color: '#ef4444',
+    fontWeight: '500',
+    marginTop: 6,
+  },
+  
   inputIcon: { marginRight: 8 },
   input: { flex: 1, color: '#1e293b', fontSize: 15 },
   hintText: { fontSize: 11, color: '#64748b', marginTop: 4 },
